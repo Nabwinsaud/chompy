@@ -29,6 +29,9 @@ Changes from upstream:
   update until one ends, so a frame split across network messages is never drawn half done.
 - `TerminalBuffer` copies only the rows Ghostty marks changed since the last frame, into buffers it
   keeps, and holds only the last 512 rows of history read for the view.
+- On Android 10 and later, `TerminalRenderer` keeps each row's display list from one frame to the
+  next, and records a row again only when it changed (`TerminalRow` counts its changes) or when the
+  cursor, selection or colors on it did. A spinner turning draws its own row again, not the screen.
 - `TerminalView` tells a `Watcher` when its window is shown or hidden and when it scrolls from
   history back to the screen, so output nobody sees can wait and history read for it can be
   compressed again. Once the app takes back gestures itself (predictive back), Android sends it no

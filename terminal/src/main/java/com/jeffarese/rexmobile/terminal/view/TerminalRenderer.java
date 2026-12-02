@@ -17,9 +17,9 @@ import com.jeffarese.rexmobile.terminal.emulator.TerminalEmulator;
 import com.jeffarese.rexmobile.terminal.emulator.TerminalRow;
 import com.jeffarese.rexmobile.terminal.emulator.TextStyle;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 
 /**
  * Renderer of a {@link TerminalEmulator} into a {@link Canvas}.
@@ -111,8 +111,8 @@ public final class TerminalRenderer {
         if (reverseVideo)
             canvas.drawColor(palette[TextStyle.COLOR_INDEX_FOREGROUND], PorterDuff.Mode.SRC);
 
-        // A software canvas, as for a screenshot, can't draw display lists.
-        final boolean cached = mRowCache != null && canvas.isHardwareAccelerated();
+        // Display lists need Android 10 and a hardware canvas: a software one, as for a screenshot, can't draw them.
+        final boolean cached = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && canvas.isHardwareAccelerated();
         final int paletteHash = cached ? Arrays.hashCode(palette) : 0;
 
         final boolean translated = offsetPx != 0;
@@ -373,6 +373,14 @@ public final class TerminalRenderer {
     }
 
     /**
+     * Let go of every row drawn and its display list, for a view that doesn't show: a memory trim drops the rows read,
+     * and they shouldn't stay here. They're recorded again when the view draws.
+     */
+    public void dropRows() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) mRowCache.dropAll();
+    }
+
+    /**
      * The display list of each row drawn in the last frame, keyed by the row itself, so a row that keeps its content
      * keeps its display list as it moves, as when scrolling through history. One is recorded again only when its row
      * changed or something that changes how it looks did: the cursor or selection on it, reverse video, the cursor's
@@ -383,13 +391,24 @@ public final class TerminalRenderer {
 
         private static final class Entry {
             final RenderNode node = new RenderNode("TerminalRow");
+            /** The row it draws. */
+            TerminalRow row;
             int version, columns, cursorX, selx1, selx2, cursorShape, paletteHash;
             boolean reverseVideo;
             /** The frame this entry was last drawn in. */
             int frame;
+
+            Entry() {
+                // A row's text, italic or fake bold may reach a little past its cell: don't cut it off.
+                node.setClipToBounds(false);
+            }
         }
 
         private final IdentityHashMap<TerminalRow, Entry> mEntries = new IdentityHashMap<>();
+        /** The same entries, gone through after each frame by index: an iterator would be garbage on every frame. */
+        private final ArrayList<Entry> mInUse = new ArrayList<>();
+        /** Entries let go, for the next rows to come into view, as when scrolling, rather than make new ones. */
+        private final ArrayList<Entry> mSpare = new ArrayList<>();
         private int mFrame;
 
         void draw(TerminalRenderer renderer, TerminalEmulator emulator, Canvas canvas, TerminalRow row, float top,
@@ -397,10 +416,11 @@ public final class TerminalRenderer {
             final int columns = emulator.mColumns;
             Entry entry = mEntries.get(row);
             if (entry == null) {
-                entry = new Entry();
-                // A row's text, italic or fake bold may reach a little past its cell: don't cut it off.
-                entry.node.setClipToBounds(false);
+                // A spare one has no display list, so it is recorded below.
+                entry = mSpare.isEmpty() ? new Entry() : mSpare.remove(mSpare.size() - 1);
+                entry.row = row;
                 mEntries.put(row, entry);
+                mInUse.add(entry);
             } else if (entry.frame == mFrame) {
                 // Drawn already in this frame (it shouldn't happen): draw it directly rather than record it over.
                 renderer.drawRow(emulator, canvas, row, top + renderer.mFontLineSpacing, cursorX, selx1, selx2, reverseVideo, cursorShape);
@@ -437,14 +457,27 @@ public final class TerminalRenderer {
 
         /** Let go of the rows not drawn in the frame just drawn. */
         void endFrame() {
-            for (Iterator<Entry> it = mEntries.values().iterator(); it.hasNext(); ) {
-                Entry entry = it.next();
-                if (entry.frame != mFrame) {
-                    entry.node.discardDisplayList();
-                    it.remove();
-                }
+            int kept = 0;
+            for (int i = 0, n = mInUse.size(); i < n; i++) {
+                final Entry entry = mInUse.get(i);
+                if (entry.frame == mFrame) mInUse.set(kept++, entry);
+                else release(entry);
             }
+            for (int i = mInUse.size() - 1; i >= kept; i--) mInUse.remove(i);
             mFrame++;
+        }
+
+        /** Let go of every row. */
+        void dropAll() {
+            for (int i = 0, n = mInUse.size(); i < n; i++) release(mInUse.get(i));
+            mInUse.clear();
+        }
+
+        private void release(Entry entry) {
+            mEntries.remove(entry.row);
+            entry.row = null;
+            entry.node.discardDisplayList();
+            mSpare.add(entry);
         }
     }
 }
