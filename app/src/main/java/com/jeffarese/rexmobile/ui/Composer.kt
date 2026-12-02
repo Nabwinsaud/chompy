@@ -1,5 +1,17 @@
 package com.jeffarese.rexmobile.ui
 
+import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,8 +81,12 @@ import kotlinx.coroutines.delay
  * For a [shell] the keyboard leaves case and spelling alone, as commands aren't sentences.
  *
  * [leading] goes before the box, such as the button that attaches photos and files.
+ *
+ * With [onImages], an image the keyboard inserts, such as one from its clipboard, or one pasted from
+ * the box's own menu, is handed over to be sent, rather than refused. Only a text field kept in a
+ * [TextFieldState] takes images, so the box keeps one and stays in step with [value] both ways.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun Composer(
     value: TextFieldValue,
@@ -84,6 +100,7 @@ fun Composer(
     shell: Boolean = false,
     focusRequester: FocusRequester? = null,
     leading: (@Composable () -> Unit)? = null,
+    onImages: ((List<Uri>) -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val haptics = rememberViewHaptics()
@@ -101,6 +118,45 @@ fun Composer(
             if (focused) focusManager.clearFocus()
         }
     }
+    // The box's own text, kept in step with [value]: what the caller sets shows, and what is typed goes back.
+    val box = remember { TextFieldState(value.text, value.selection) }
+    LaunchedEffect(value.text, value.selection) {
+        if (box.text.toString() != value.text || box.selection != value.selection) {
+            box.edit {
+                replace(0, length, value.text)
+                selection = value.selection
+            }
+        }
+    }
+    val latestValue by rememberUpdatedState(value)
+    val latestOnChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(box) {
+        snapshotFlow { TextFieldValue(box.text.toString(), box.selection) }.collect { typed ->
+            if (typed.text != latestValue.text || typed.selection != latestValue.selection) latestOnChange(typed)
+        }
+    }
+    // A character typed while the key bar's ctrl or alt is armed goes to the terminal, and the box stays as it was.
+    val latestEnabled by rememberUpdatedState(enabled)
+    val armedKeys = remember(controls) {
+        InputTransformation {
+            if (!controls.modifiers.armed || !latestEnabled) return@InputTransformation
+            val before = TextFieldValue(originalText.toString(), originalSelection)
+            val typed = insertedChar(before, TextFieldValue(asCharSequence().toString(), selection)) ?: return@InputTransformation
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            controls.type(uncapitalised(typed, before))
+            revertAllChanges()
+        }
+    }
+    val latestOnImages by rememberUpdatedState(onImages)
+    val imageReceiver = if (onImages == null) null else remember {
+        ReceiveContentListener { content ->
+            if (!content.hasMediaType(MediaType.Image)) return@ReceiveContentListener content
+            val images = mutableListOf<Uri>()
+            val rest = content.consume { item -> item.uri?.also { images += it } != null }
+            if (images.isNotEmpty()) latestOnImages?.invoke(images)
+            rest
+        }
+    }
     Row(
         Modifier.fillMaxWidth().padding(start = if (leading != null) 2.dp else 10.dp, end = 6.dp, bottom = 8.dp),
         verticalAlignment = Alignment.Bottom,
@@ -113,19 +169,11 @@ fun Composer(
         ) {
             if (value.text.isEmpty()) Text(hint, color = Rex.textFaint, fontSize = 15.sp, maxLines = 1)
             BasicTextField(
-                value = value,
-                onValueChange = { new ->
-                    val typed = if (controls.modifiers.armed && enabled) insertedChar(value, new) else null
-                    if (typed != null) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        controls.type(uncapitalised(typed, value))
-                        // Leave the box as it was; ending the composition resets the keyboard's view of it too.
-                        onValueChange(value.copy(composition = null))
-                    } else onValueChange(new)
-                },
+                state = box,
+                inputTransformation = armedKeys,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = Rex.text, fontSize = 15.sp),
                 cursorBrush = SolidColor(Rex.accent),
-                maxLines = 6,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                 keyboardOptions = KeyboardOptions(
                     capitalization = if (shell) KeyboardCapitalization.None else KeyboardCapitalization.Sentences,
                     autoCorrectEnabled = !shell,
@@ -133,6 +181,7 @@ fun Composer(
                 ),
                 modifier = Modifier.fillMaxWidth()
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (imageReceiver != null) Modifier.contentReceiver(imageReceiver) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
                     .semantics { contentDescription = "Message" },
             )

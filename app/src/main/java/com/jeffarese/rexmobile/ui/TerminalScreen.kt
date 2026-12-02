@@ -878,6 +878,7 @@ internal fun InputPanel(
                 shell = shell,
                 focusRequester = composerFocus,
                 leading = attachments?.let { { AttachButton(it, enabled = ready) } },
+                onImages = attachments?.let { a -> { uris -> a.sendPasted(uris) } },
             )
         }
     }
