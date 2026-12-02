@@ -318,6 +318,8 @@ public final class TerminalView extends View {
         boolean shown = visibility == VISIBLE;
         if (shown == mWindowShown) return;
         mWindowShown = shown;
+        // The rows drawn go while nothing shows them, as the app's memory trims expect of every row read.
+        if (!shown && mRenderer != null) mRenderer.dropRows();
         if (mWatcher != null) mWatcher.onWindowShown(shown);
     }
 
@@ -1770,6 +1772,7 @@ public final class TerminalView extends View {
         super.onDetachedFromWindow();
         stopScrolling();
         mThumbDragging = false;
+        if (mRenderer != null) mRenderer.dropRows();
 
         if (mTextSelectionCursorController != null) {
             // Might solve the following exception
