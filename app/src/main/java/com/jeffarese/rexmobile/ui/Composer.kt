@@ -120,7 +120,12 @@ fun Composer(
     }
     // The box's own text, kept in step with [value]: what the caller sets shows, and what is typed goes back.
     val box = remember { TextFieldState(value.text, value.selection) }
+    // What the box last told the caller. The caller handing that back is only the echo of typing, and
+    // the box may already be a key further on, so only a value the caller set itself replaces the box.
+    var reported by remember { mutableStateOf(TextFieldValue(value.text, value.selection)) }
     LaunchedEffect(value.text, value.selection) {
+        if (value.text == reported.text && value.selection == reported.selection) return@LaunchedEffect
+        reported = TextFieldValue(value.text, value.selection)
         if (box.text.toString() != value.text || box.selection != value.selection) {
             box.edit {
                 replace(0, length, value.text)
@@ -132,7 +137,10 @@ fun Composer(
     val latestOnChange by rememberUpdatedState(onValueChange)
     LaunchedEffect(box) {
         snapshotFlow { TextFieldValue(box.text.toString(), box.selection) }.collect { typed ->
-            if (typed.text != latestValue.text || typed.selection != latestValue.selection) latestOnChange(typed)
+            if (typed.text != latestValue.text || typed.selection != latestValue.selection) {
+                reported = typed
+                latestOnChange(typed)
+            }
         }
     }
     // A character typed while the key bar's ctrl or alt is armed goes to the terminal, and the box stays as it was.
