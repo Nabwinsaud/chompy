@@ -95,16 +95,44 @@ class Attachments(
             } catch (e: Exception) {
                 return@launch fail(e.message ?: "couldn't read it")
             }
-            val label = if (files.size == 1) files[0].name else "${files.size} files"
-            try {
-                status = UploadStatus.Sending(label, 0, files.sumOf { it.bytes.size.toLong() })
-                uploader.upload(files) { sent, total -> status = UploadStatus.Sending(label, sent, total) }
-                status = UploadStatus.Sent(label)
-                delay(SENT_SHOWN_MS)
-                if (status is UploadStatus.Sent) status = UploadStatus.Idle
+            upload(files)
+        }
+    }
+
+    /**
+     * Send images a keyboard put in the message box, such as one from its clipboard. The keyboard
+     * lends them only for as long as the paste lasts, so they are read here and now, and made
+     * smaller afterwards.
+     */
+    fun sendPasted(uris: List<Uri>) {
+        if (uris.isEmpty() || busy) return
+        val raws = try {
+            uris.map { readRaw(context.contentResolver, it) }
+        } catch (e: Exception) {
+            job = scope.launch { fail(e.message ?: "couldn't read it") }
+            return
+        }
+        job = scope.launch {
+            status = UploadStatus.Preparing(raws.size)
+            val files = try {
+                withContext(Dispatchers.Default) { raws.map(::shrink) }
             } catch (e: Exception) {
-                fail(e.message ?: "upload failed")
+                return@launch fail(e.message ?: "couldn't read it")
             }
+            upload(files)
+        }
+    }
+
+    private suspend fun upload(files: List<UploadFile>) {
+        val label = if (files.size == 1) files[0].name else "${files.size} files"
+        try {
+            status = UploadStatus.Sending(label, 0, files.sumOf { it.bytes.size.toLong() })
+            uploader.upload(files) { sent, total -> status = UploadStatus.Sending(label, sent, total) }
+            status = UploadStatus.Sent(label)
+            delay(SENT_SHOWN_MS)
+            if (status is UploadStatus.Sent) status = UploadStatus.Idle
+        } catch (e: Exception) {
+            fail(e.message ?: "upload failed")
         }
     }
 
@@ -168,13 +196,29 @@ private const val KEEP_IMAGE_BYTES = 1_500_000L
  * not read (HEIC), is made a JPEG of at most [MAX_IMAGE_EDGE] pixels on its longest side: Claude reads
  * images at about that size anyway, and a phone's full photo would take a while over mobile data.
  */
-fun prepare(resolver: ContentResolver, uri: Uri): UploadFile {
+fun prepare(resolver: ContentResolver, uri: Uri): UploadFile = shrink(readRaw(resolver, uri))
+
+/** A file as it was read, before a photo is made smaller. */
+class RawFile(val name: String, val type: String, val bytes: ByteArray)
+
+/** Read [uri] whole, with its name and type. */
+fun readRaw(resolver: ContentResolver, uri: Uri): RawFile {
     val type = resolver.getType(uri).orEmpty()
-    var name = displayName(resolver, uri) ?: "attachment"
-    val size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+    val name = displayName(resolver, uri) ?: "attachment"
+    val size = runCatching { resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
     if (size > MAX_UPLOAD_BYTES) throw IllegalArgumentException("$name is over ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB")
     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalArgumentException("couldn't open $name")
     if (bytes.size > MAX_UPLOAD_BYTES) throw IllegalArgumentException("$name is over ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB")
+    // A keyboard's image may come without a name or extension, which Claude needs to see it as an image.
+    val named = if ('.' !in name && type.startsWith("image/")) "$name.${type.removePrefix("image/").substringBefore('+')}" else name
+    return RawFile(named, type, bytes)
+}
+
+/** [raw] as it is sent: a photo too big to need, or HEIC, as a JPEG of at most [MAX_IMAGE_EDGE] pixels. */
+fun shrink(raw: RawFile): UploadFile {
+    val type = raw.type
+    val bytes = raw.bytes
+    var name = raw.name
     if (!type.startsWith("image/") || type == "image/gif" || type == "image/svg+xml") return UploadFile(name, bytes)
 
     val heic = type == "image/heic" || type == "image/heif"
