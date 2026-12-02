@@ -18,6 +18,8 @@ public final class TerminalRow {
     final long[] mStyle;
     /** Where each column's text starts in {@link #mText}, and at {@code mColumns} where the row's ends. */
     private final int[] mStart;
+    /** Counts the changes to this row, so a renderer can tell a row it drew before is unchanged. */
+    private int mVersion;
 
     public TerminalRow(int columns, long style) {
         mColumns = columns;
@@ -38,6 +40,7 @@ public final class TerminalRow {
         for (int column = 0; column <= mColumns; column++) mStart[column] = starts[startsAt + column] - from;
         System.arraycopy(styles, row * mColumns, mStyle, 0, mColumns);
         mLineWrap = wraps[row];
+        mVersion++;
     }
 
     /** Where the text of {@code column} starts in {@link #mText}, or where the row's ends for the column past the last. */
@@ -75,6 +78,12 @@ public final class TerminalRow {
         mStart[mColumns] = mColumns;
         mSpaceUsed = mColumns;
         mLineWrap = false;
+        mVersion++;
+    }
+
+    /** Changes whenever what the row shows does. */
+    public int getVersion() {
+        return mVersion;
     }
 
     public int getSpaceUsed() {

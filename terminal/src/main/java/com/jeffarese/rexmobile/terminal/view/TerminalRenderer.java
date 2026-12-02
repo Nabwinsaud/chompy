@@ -5,7 +5,12 @@ import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
+import android.graphics.RecordingCanvas;
+import android.graphics.RenderNode;
 import android.graphics.Typeface;
+import android.os.Build;
+
+import androidx.annotation.RequiresApi;
 
 import com.jeffarese.rexmobile.terminal.emulator.TerminalBuffer;
 import com.jeffarese.rexmobile.terminal.emulator.TerminalEmulator;
@@ -13,6 +18,8 @@ import com.jeffarese.rexmobile.terminal.emulator.TerminalRow;
 import com.jeffarese.rexmobile.terminal.emulator.TextStyle;
 
 import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
 
 /**
  * Renderer of a {@link TerminalEmulator} into a {@link Canvas}.
@@ -46,6 +53,13 @@ public final class TerminalRenderer {
     private final float mLineThickness;
     private final DashPathEffect mDotted, mDashed;
     private final Path mCurl = new Path();
+
+    /**
+     * Each row drawn last frame, recorded once as its own display list. Output usually changes a row or two (a
+     * spinner, a timer, the line being typed), and shaping every row's text again on each frame took most of the main
+     * thread's time on a phone. Null before Android 10, which has no public {@link RenderNode}.
+     */
+    private final RowCache mRowCache = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? new RowCache() : null;
 
     public TerminalRenderer(int textSize, Typeface typeface) {
         mTextSize = textSize;
@@ -97,6 +111,10 @@ public final class TerminalRenderer {
         if (reverseVideo)
             canvas.drawColor(palette[TextStyle.COLOR_INDEX_FOREGROUND], PorterDuff.Mode.SRC);
 
+        // A software canvas, as for a screenshot, can't draw display lists.
+        final boolean cached = mRowCache != null && canvas.isHardwareAccelerated();
+        final int paletteHash = cached ? Arrays.hashCode(palette) : 0;
+
         final boolean translated = offsetPx != 0;
         if (translated) {
             canvas.save();
@@ -115,10 +133,16 @@ public final class TerminalRenderer {
             }
 
             TerminalRow lineObject = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(row));
-            drawRow(mEmulator, canvas, lineObject, heightOffset, cursorX, selx1, selx2, reverseVideo, cursorShape);
+            if (cached) {
+                mRowCache.draw(this, mEmulator, canvas, lineObject, heightOffset - mFontLineSpacing, cursorX, selx1, selx2,
+                    reverseVideo, cursorShape, paletteHash);
+            } else {
+                drawRow(mEmulator, canvas, lineObject, heightOffset, cursorX, selx1, selx2, reverseVideo, cursorShape);
+            }
         }
 
         if (translated) canvas.restore();
+        if (cached) mRowCache.endFrame();
     }
 
     private void drawRow(TerminalEmulator mEmulator, Canvas canvas, TerminalRow lineObject, float heightOffset,
@@ -346,5 +370,81 @@ public final class TerminalRenderer {
 
     public int getFontLineSpacing() {
         return mFontLineSpacing;
+    }
+
+    /**
+     * The display list of each row drawn in the last frame, keyed by the row itself, so a row that keeps its content
+     * keeps its display list as it moves, as when scrolling through history. One is recorded again only when its row
+     * changed or something that changes how it looks did: the cursor or selection on it, reverse video, the cursor's
+     * shape, the colors or the number of columns. Display lists of rows not drawn in a frame are let go.
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private static final class RowCache {
+
+        private static final class Entry {
+            final RenderNode node = new RenderNode("TerminalRow");
+            int version, columns, cursorX, selx1, selx2, cursorShape, paletteHash;
+            boolean reverseVideo;
+            /** The frame this entry was last drawn in. */
+            int frame;
+        }
+
+        private final IdentityHashMap<TerminalRow, Entry> mEntries = new IdentityHashMap<>();
+        private int mFrame;
+
+        void draw(TerminalRenderer renderer, TerminalEmulator emulator, Canvas canvas, TerminalRow row, float top,
+                  int cursorX, int selx1, int selx2, boolean reverseVideo, int cursorShape, int paletteHash) {
+            final int columns = emulator.mColumns;
+            Entry entry = mEntries.get(row);
+            if (entry == null) {
+                entry = new Entry();
+                // A row's text, italic or fake bold may reach a little past its cell: don't cut it off.
+                entry.node.setClipToBounds(false);
+                mEntries.put(row, entry);
+            } else if (entry.frame == mFrame) {
+                // Drawn already in this frame (it shouldn't happen): draw it directly rather than record it over.
+                renderer.drawRow(emulator, canvas, row, top + renderer.mFontLineSpacing, cursorX, selx1, selx2, reverseVideo, cursorShape);
+                return;
+            }
+            final RenderNode node = entry.node;
+            if (!node.hasDisplayList() || entry.version != row.getVersion() || entry.columns != columns
+                || entry.cursorX != cursorX || entry.selx1 != selx1 || entry.selx2 != selx2
+                || entry.reverseVideo != reverseVideo || entry.cursorShape != cursorShape || entry.paletteHash != paletteHash) {
+                final int width = (int) Math.ceil(columns * renderer.mFontWidth) + 1;
+                node.setPosition(0, 0, width, renderer.mFontLineSpacing);
+                final RecordingCanvas rowCanvas = node.beginRecording(width, renderer.mFontLineSpacing);
+                try {
+                    // The row's top at 0: drawRow takes the bottom of the row.
+                    renderer.drawRow(emulator, rowCanvas, row, renderer.mFontLineSpacing, cursorX, selx1, selx2, reverseVideo, cursorShape);
+                } finally {
+                    node.endRecording();
+                }
+                entry.version = row.getVersion();
+                entry.columns = columns;
+                entry.cursorX = cursorX;
+                entry.selx1 = selx1;
+                entry.selx2 = selx2;
+                entry.reverseVideo = reverseVideo;
+                entry.cursorShape = cursorShape;
+                entry.paletteHash = paletteHash;
+            }
+            entry.frame = mFrame;
+            canvas.save();
+            canvas.translate(0, top);
+            ((RecordingCanvas) canvas).drawRenderNode(node);
+            canvas.restore();
+        }
+
+        /** Let go of the rows not drawn in the frame just drawn. */
+        void endFrame() {
+            for (Iterator<Entry> it = mEntries.values().iterator(); it.hasNext(); ) {
+                Entry entry = it.next();
+                if (entry.frame != mFrame) {
+                    entry.node.discardDisplayList();
+                    it.remove();
+                }
+            }
+            mFrame++;
+        }
     }
 }

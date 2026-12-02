@@ -467,9 +467,9 @@ fun TerminalScreen(model: AppModel, target: Target, onBack: () -> Unit) {
 
         // Terminal
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            // Its background shows beside a fitted grid, so it is the theme's.
-            val bg = Rex.bg.toArgb()
-            AndroidView(factory = { viewport }, update = { it.setBackgroundColor(bg) }, modifier = Modifier.fillMaxSize())
+            // Beside a fitted grid this screen's background shows, the theme's: the viewport draws none of its own,
+            // which would fill the terminal's whole area again on every frame the terminal changes.
+            AndroidView(factory = { viewport }, update = { it.background = null }, modifier = Modifier.fillMaxSize())
             // The last screen stays while it reconnects, faded so it doesn't pass for current. Not at
             // once: a stream resumed on return reconnects in a few dozen milliseconds, which would flicker.
             val faded = terminal != null && screenFaded(state.status, streamState)
