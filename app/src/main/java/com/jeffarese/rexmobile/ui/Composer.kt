@@ -67,6 +67,8 @@ import kotlinx.coroutines.delay
  * that key, the way it would on a desktop, instead of landing in the box.
  *
  * For a [shell] the keyboard leaves case and spelling alone, as commands aren't sentences.
+ *
+ * [leading] goes before the box, such as the button that attaches photos and files.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,6 +83,7 @@ fun Composer(
     enabled: Boolean = true,
     shell: Boolean = false,
     focusRequester: FocusRequester? = null,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val haptics = rememberViewHaptics()
@@ -99,9 +102,10 @@ fun Composer(
         }
     }
     Row(
-        Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = if (leading != null) 2.dp else 10.dp, end = 6.dp, bottom = 8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
+        leading?.invoke()
         Box(
             Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(Rex.bg)
                 .border(0.5.dp, Rex.divider, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 11.dp),
