@@ -129,6 +129,7 @@ import com.jeffarese.rexmobile.model.AppModel
 import com.jeffarese.rexmobile.model.BlockMeta
 import com.jeffarese.rexmobile.model.ConnStatus
 import com.jeffarese.rexmobile.model.KeepScreenOn
+import com.jeffarese.rexmobile.rex.FileUpload
 import com.jeffarese.rexmobile.rex.ProgramStatus
 import com.jeffarese.rexmobile.rex.StreamState
 import com.jeffarese.rexmobile.rex.WindowView
@@ -212,6 +213,12 @@ fun TerminalScreen(model: AppModel, target: Target, onBack: () -> Unit) {
     }
 
     val terminal = remember(blockId) { blockId?.let { model.terminal(conn, sid, it) } }
+    // Photos and files from the paper clip go to this pane's machine, which types their paths into it.
+    val attachments = remember(blockId) {
+        blockId?.let { bid ->
+            Attachments(context, scope, FileUpload.toTerminal(model.http, conn.config.url, sid, bid))
+        }
+    }
     DisposableEffect(terminal) {
         if (terminal != null) {
             viewport.attach(terminal.session)
@@ -559,6 +566,7 @@ fun TerminalScreen(model: AppModel, target: Target, onBack: () -> Unit) {
             shell = !agentPane && !isClaude,
             composerFocus = composerFocus,
             onTyped = touched,
+            attachments = attachments,
         )
     }
 
@@ -711,6 +719,8 @@ internal class CommandsOverlay {
  * @param shell the pane runs a shell, so the keyboard leaves case and spelling alone.
  * @param composerFocus focuses the message box, as when leaving direct typing.
  * @param onTyped is told of each change to the message box, as the user being there.
+ * @param attachments sends photos, files and a copied image to the terminal's machine, from the
+ *   paper clip beside the message box. Null shows no paper clip.
  */
 @Composable
 internal fun InputPanel(
@@ -729,6 +739,7 @@ internal fun InputPanel(
     shell: Boolean = false,
     composerFocus: FocusRequester? = null,
     onTyped: () -> Unit = {},
+    attachments: Attachments? = null,
 ) {
     var draft by remember(blockId) {
         val saved = blockId?.let { model.drafts[it] }.orEmpty()
@@ -851,6 +862,7 @@ internal fun InputPanel(
             onToggleStrip = if (isClaude) ({ model.settings.claudeStripShown.value = !stripShown }) else null,
             enabled = ready,
         )
+        if (attachments != null) UploadStatusRow(attachments)
         if (!directTyping) {
             Composer(
                 draft, ::updateDraft,
@@ -865,6 +877,7 @@ internal fun InputPanel(
                 enabled = ready,
                 shell = shell,
                 focusRequester = composerFocus,
+                leading = attachments?.let { { AttachButton(it, enabled = ready) } },
             )
         }
     }
