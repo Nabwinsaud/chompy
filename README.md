@@ -231,6 +231,11 @@ app uses it:
 - TalkBack reads each card's and tab's state, such as "Needs you, waiting for permission, 4
   minutes ago". Dimmed text reads at 4.5:1 or more in every theme, and the key bar, tabs and
   Claude's strip take 48 dp touches without growing.
+- The paper clip beside the message box sends a photo or video, a file, or a copied image to the
+  pane's machine, as a file dropped on desktop Rex goes: Rex types its path, and Claude Code attaches
+  the image. An image the keyboard offers from its clipboard goes the same way. It uses Android's
+  photo and file pickers, so it needs no permission, and a large photo or a HEIC goes as a JPEG of at
+  most 2048 px.
 - Shell panes get a keyboard without autocapitalisation or autocorrect. A key bar with sticky Shift
   and arrows can be rearranged in Settings, as can Claude's strip.
 - The system's own copy confirmation on Android 13 and later, and landscape layouts that keep clear
@@ -259,7 +264,7 @@ The claims above come from tests that run against a real Rex server, not a mock:
 - **Live tests.** Each one opens throwaway sessions on a real server and destroys them after:
   slow links, compressed streams, early screens, pausing on return, prompts, scrolling under Claude
   and the full UI. They are skipped unless `REX_LIVE_HOST` is set.
-- **Unit tests.** About 480 tests in all, live ones included. Among them: the board's grouping and
+- **Unit tests.** About 520 tests in all, live ones included. Among them: the board's grouping and
   order, agents that finished while the app was away, and subtasks that must not alert. They run the
   terminal on the Mac's build of libghostty-vt (`terminal/native/host/librexterm.dylib`), so they need
   an Apple silicon Mac.

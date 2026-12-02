@@ -91,7 +91,16 @@ class Attachments(
         job = scope.launch {
             status = UploadStatus.Preparing(uris.size)
             val files = try {
-                withContext(Dispatchers.IO) { uris.map { prepare(context.contentResolver, it) } }
+                withContext(Dispatchers.IO) {
+                    // Every file is held in memory until the batch has gone, so the batch has the cap too.
+                    var total = 0L
+                    uris.map { uri ->
+                        prepare(context.contentResolver, uri).also {
+                            total += it.bytes.size
+                            if (total > MAX_UPLOAD_BYTES) throw IllegalArgumentException("they are over ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB together")
+                        }
+                    }
+                }
             } catch (e: Exception) {
                 return@launch fail(e.message ?: "couldn't read it")
             }
@@ -182,7 +191,10 @@ fun clipboardImage(context: Context): Uri? {
     return null
 }
 
-/** The largest file sent: a phone's videos can run to gigabytes, and the whole file is read into memory. */
+/**
+ * The most sent at once, one file or a batch of them: a phone's videos can run to gigabytes, and every
+ * file of a batch is read into memory.
+ */
 const val MAX_UPLOAD_BYTES = 50L * 1024 * 1024
 
 /** A photo is made smaller than this, on its longest side, before it is sent. */
