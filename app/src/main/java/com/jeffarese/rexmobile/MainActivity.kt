@@ -21,7 +21,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -208,7 +207,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                HapticsFromSettings(model.settings) { Box(Modifier.fillMaxSize().background(Rex.bg)) {
+                // No background of its own: the window's, kept in Rex.bg above, is already behind every screen.
+                // Another full-screen fill under each screen's own costs the GPU on every frame.
+                HapticsFromSettings(model.settings) { Box(Modifier.fillMaxSize()) {
                     nav.AnimatedContent(
                         transitionSpec = {
                             val forward = !back && targetState !is Screen.Home

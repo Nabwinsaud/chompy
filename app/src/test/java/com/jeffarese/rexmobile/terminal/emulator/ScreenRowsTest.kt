@@ -170,6 +170,44 @@ class ScreenRowsTest {
         assertEquals("line 4160 " + "x".repeat(120), t.text(-1, 1).single())
     }
 
+    /**
+     * The renderer keeps each row's display list while the row's version stays the same, so a row
+     * that reads differently must never keep its version, whatever the output.
+     */
+    @Test
+    fun aRowThatChangesChangesItsVersion() {
+        val t = TestSession(80, 30, transcriptRows = 1000)
+        var before = shown(t.emulator)
+        var versions = versions(t.emulator)
+        val check = {
+            val now = shown(t.emulator)
+            val nowVersions = versions(t.emulator)
+            for (r in now.indices) {
+                if (now[r] != before[r]) assertTrue("row $r changed but kept version ${versions[r]}", nowVersions[r] != versions[r])
+            }
+            before = now
+            versions = nowVersions
+        }
+        feedInPieces(t, corpus(), 7, check)
+        feedInPieces(t, claudeFrames(), 23, check)
+        feedInPieces(t, "$e[?1049h$e[H$e[2J$e[7m top bar $e[0m\r\n" + "fullscreen\r\n".repeat(5) + "$e[?1049l", 11, check)
+    }
+
+    /** A spinner turning changes its own row: the rest keep their versions, so their display lists are drawn again as they are. */
+    @Test
+    fun aSpinnerTurningLeavesTheOtherRowsVersions() {
+        val t = TestSession(60, 40)
+        t.print(claudeScreen())
+        val before = versions(t.emulator)
+        t.print("$e[37;1H$e[38;5;174m✽$e[0m")
+        val after = versions(t.emulator)
+        val changed = after.indices.filter { after[it] != before[it] }
+        assertTrue("changed rows: $changed", 36 in changed && changed.size <= 2)
+    }
+
+    private fun versions(emulator: TerminalEmulator): IntArray =
+        IntArray(emulator.mRows) { emulator.screen.allocateFullLineIfNecessary(it).version }
+
     /** The JVM's own count of what this thread has allocated; java.lang.management isn't in android.jar. */
     private fun allocatedBytes(): Long {
         val threads = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
