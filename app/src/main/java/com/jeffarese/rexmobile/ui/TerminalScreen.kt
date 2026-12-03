@@ -130,8 +130,8 @@ import com.jeffarese.rexmobile.model.BlockMeta
 import com.jeffarese.rexmobile.model.ConnStatus
 import com.jeffarese.rexmobile.model.KeepScreenOn
 import com.jeffarese.rexmobile.rex.FileUpload
-import com.jeffarese.rexmobile.rex.RemoteFiles
 import com.jeffarese.rexmobile.rex.ProgramStatus
+import com.jeffarese.rexmobile.rex.RemoteFiles
 import com.jeffarese.rexmobile.rex.StreamState
 import com.jeffarese.rexmobile.rex.WindowView
 import com.jeffarese.rexmobile.terminal.ClaudeSurvey

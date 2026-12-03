@@ -20,6 +20,7 @@ import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /** One entry of a directory on the terminal's machine. */
@@ -133,7 +134,7 @@ class RemoteFiles(
         val hello = DataHandshake.hello(ticket)
         val out = ByteArrayOutputStream()
         val done = CompletableDeferred<Boolean>()
-        var welcomed = false
+        val welcomed = AtomicBoolean(false)
         val lastHeard = AtomicLong(System.nanoTime())
         val request = Request.Builder()
             .url("${ControlConnection.toWs(baseUrl)}/api/data")
@@ -146,9 +147,9 @@ class RemoteFiles(
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 lastHeard.set(System.nanoTime())
-                if (!welcomed) {
+                if (!welcomed.get()) {
                     when (val reply = DataHandshake.decode(bytes.toByteArray())) {
-                        is DataHandshake.Welcome -> welcomed = true
+                        is DataHandshake.Welcome -> welcomed.set(true)
                         is DataHandshake.Reject -> done.completeExceptionally(
                             RemoteFileException(DataHandshake.rejectReasons[reply.reason] ?: "rejected (${reply.reason})"))
                         null -> Unit
@@ -183,7 +184,7 @@ class RemoteFiles(
             }
 
             private fun closed(code: Int, reason: String) {
-                if (code == 1000 && welcomed) done.complete(false)
+                if (code == 1000 && welcomed.get()) done.complete(false)
                 else done.completeExceptionally(RemoteFileException(reason.ifBlank { "closed ($code)" }))
             }
         })
