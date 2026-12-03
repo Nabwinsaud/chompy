@@ -1006,7 +1006,7 @@ private fun StaleLine(conn: HostConnection, state: HostState) {
     Column(Modifier.padding(start = 34.dp, end = 12.dp, bottom = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (state.status != ConnStatus.IDLE) {
-                CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = Rex.textDim)
+                WaitingSpinner(Modifier.size(10.dp), color = Rex.textDim)
                 Spacer(Modifier.width(6.dp))
             }
             Text(
@@ -1075,7 +1075,7 @@ private fun NewSessionDialog(conn: HostConnection, onClose: () -> Unit) {
 @Composable
 fun ConnectionDot(status: ConnStatus) {
     when (status) {
-        ConnStatus.CONNECTING -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = Rex.textDim)
+        ConnStatus.CONNECTING -> WaitingSpinner(Modifier.size(12.dp), color = Rex.textDim)
         else -> Box(
             Modifier.size(8.dp).clip(CircleShape).background(
                 when (status) {
@@ -1117,14 +1117,14 @@ private fun HostStatusCard(conn: HostConnection, state: HostState) {
                 if (error != null) HostProblem(error, conn.config.url)
                 else Text("Is Tailscale on, and Rex running there?", color = Rex.textDim, fontSize = 14.sp)
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = Rex.textFaint)
+                    WaitingSpinner(Modifier.size(12.dp), color = Rex.textFaint)
                     Spacer(Modifier.width(8.dp))
                     Text("Trying again…", color = Rex.textFaint, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { conn.connect(); conn.ensureAlive(force = true) }) { Text("Retry", color = Rex.accent) }
                 }
             }
             state.status == ConnStatus.CONNECTING -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = Rex.textDim)
+                WaitingSpinner(Modifier.size(12.dp), color = Rex.textDim)
                 Spacer(Modifier.width(8.dp))
                 Text("Connecting…", color = Rex.textDim, fontSize = 14.sp)
             }
@@ -1369,6 +1369,39 @@ fun WorkingDots(modifier: Modifier = Modifier, color: Color = Rex.working) {
 
 /** How long each of [WorkingDots]' steps lasts: a little over three a second. */
 private const val DOTS_STEP_MS = 300L
+
+/**
+ * A small spinner for waiting on a host, which can go on for hours while it is unreachable. Like [WorkingDots] it
+ * turns in steps, an eighth of a turn a few times a second, rather than on every frame as the stock indicator does,
+ * so the display can slow its refresh rate between steps; and it stands still with the phone's animations off.
+ */
+@Composable
+fun WaitingSpinner(modifier: Modifier = Modifier, color: Color = Rex.textDim) {
+    val context = LocalContext.current
+    val still = remember(context) { animationsOff(context) }
+    var step by remember { mutableIntStateOf(0) }
+    if (!still) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(SPINNER_STEP_MS)
+                step = (step + 1) % 8
+            }
+        }
+    }
+    CircularProgressIndicator(
+        progress = { 0.75f },
+        // Read in the layer, so each step only redraws the arc.
+        modifier = modifier.graphicsLayer { rotationZ = step * 45f },
+        color = color,
+        strokeWidth = 1.5.dp,
+        trackColor = Color.Transparent,
+        strokeCap = StrokeCap.Round,
+        gapSize = 0.dp,
+    )
+}
+
+/** How long each of [WaitingSpinner]'s eighth turns lasts: a turn takes about a second. */
+private const val SPINNER_STEP_MS = 140L
 
 /** The lit dot is full, the one it came from fading, the other faint: a wave that runs left to right. */
 internal fun dotAlpha(dot: Int, lit: Int) = when ((lit - dot + 3) % 3) {
