@@ -119,11 +119,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -1388,16 +1390,20 @@ fun WaitingSpinner(modifier: Modifier = Modifier, color: Color = Rex.textDim) {
             }
         }
     }
-    CircularProgressIndicator(
-        progress = { 0.75f },
-        // Read in the layer, so each step only redraws the arc.
-        modifier = modifier.graphicsLayer { rotationZ = step * 45f },
-        color = color,
-        strokeWidth = 1.5.dp,
-        trackColor = Color.Transparent,
-        strokeCap = StrokeCap.Round,
-        gapSize = 0.dp,
-    )
+    // The arc is drawn as a fixed 75% of a determinate indicator: a screen reader hears it as waiting, as it did the
+    // stock indicator, rather than as 75% done.
+    Box(modifier.clearAndSetSemantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) {
+        CircularProgressIndicator(
+            progress = { 0.75f },
+            // Read in the layer, so each step only redraws the arc.
+            modifier = Modifier.matchParentSize().graphicsLayer { rotationZ = step * 45f },
+            color = color,
+            strokeWidth = 1.5.dp,
+            trackColor = Color.Transparent,
+            strokeCap = StrokeCap.Round,
+            gapSize = 0.dp,
+        )
+    }
 }
 
 /** How long each of [WaitingSpinner]'s eighth turns lasts: a turn takes about a second. */
