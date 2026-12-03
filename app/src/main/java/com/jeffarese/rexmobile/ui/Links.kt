@@ -49,7 +49,9 @@ fun findLinks(lines: List<String>, columns: Int, max: Int = 10): List<String> {
             trimLink(url).let { found -= it; found += it }
         }
     }
-    return found.reversed().take(max)
+    // Not found.reversed(): built against SDK 35+, that compiles to Java 21's LinkedHashSet.reversed(),
+    // which phones without it (Android 8 to 11, and some later ones) don't have, so the menu would crash.
+    return found.toList().asReversed().take(max)
 }
 
 private val INDENT = charArrayOf(' ', '\t', '│', '⎿')
